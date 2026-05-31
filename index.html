@@ -197,7 +197,11 @@
         let openedAt = 0;
         let locked = false;
         let finished = false;
-        let mainStartPos = null;
+        let targetSpring = null;
+        let lidWoken = false;
+        let jumped1 = false;
+        let jumped2 = false;
+        let jumped3 = false;
         const start = performance.now();
 
         function openLid() {
@@ -242,39 +246,78 @@
             }
           }
 
-          if (opened && now - start > 2400) {
+          const time = now - start;
+
+          // Hop 1 (1600ms) - Start jumping after natural drop and landing
+          if (opened && time >= 1600 && !jumped1) {
+            jumped1 = true;
+            Body.setVelocity(main, { x: -1.75 * (W / 800), y: -6.5 * (H / 1130) });
+          }
+
+          // Hop 2 (2150ms)
+          if (opened && time >= 2150 && !jumped2) {
+            jumped2 = true;
+            Body.setVelocity(main, { x: -1.25 * (W / 800), y: -5.0 * (H / 1130) });
+          }
+
+          // Hop 3 (2650ms)
+          if (opened && time >= 2650 && !jumped3) {
+            jumped3 = true;
+            Body.setVelocity(main, { x: -0.9 * (W / 800), y: -3.8 * (H / 1130) });
+          }
+
+          // Start pulling the ball to the target via physics spring after Hop 3 (2950ms)
+          if (opened && time > 2950) {
             const targetX = 0.58 * W;
             const targetY = 0.70 * H;
-            if (!mainStartPos) {
-              mainStartPos = { x: main.position.x, y: main.position.y };
-              Sleeping.set(lid, false);
+            if (!targetSpring) {
+              targetSpring = Constraint.create({
+                pointA: { x: targetX, y: targetY },
+                bodyB: main,
+                pointB: { x: 0, y: 0 },
+                stiffness: 0.05,
+                damping: 0.10,
+                length: 0,
+              });
+              Composite.add(engine.world, targetSpring);
             }
-            const elapsed = now - start - 2400;
-            const LERP_DURATION = 800;
-            if (elapsed < LERP_DURATION) {
-              const progress = elapsed / LERP_DURATION;
-              const eased = 1 - Math.pow(1 - progress, 3);
 
-              // Ball LERP
-              const curX = mainStartPos.x + (targetX - mainStartPos.x) * eased;
-              const curY = mainStartPos.y + (targetY - mainStartPos.y) * eased;
-              Body.setPosition(main, { x: curX, y: curY });
+            if (time <= 3450) {
+              // Smoothly lock the ball by ramping stiffness & damping to 1.0 (2950ms - 3450ms)
+              const t = (time - 2950) / 500; // 0 to 1
+              const easedT = 1 - Math.pow(1 - t, 3); // Cubic ease-out
+              targetSpring.stiffness = 0.05 + 0.95 * easedT;
+              targetSpring.damping = 0.10 + 0.90 * easedT;
+            } else {
+              // Hard lock at target
+              targetSpring.stiffness = 1.0;
+              targetSpring.damping = 1.0;
+              Body.setPosition(main, { x: targetX, y: targetY });
               Body.setVelocity(main, { x: 0, y: 0 });
               Body.setAngularVelocity(main, 0);
+            }
+          }
+
+          // Start closing the lid at 2650ms
+          if (opened && time > 2650) {
+            if (!lidWoken) {
+              Sleeping.set(lid, false);
+              lidWoken = true;
+            }
+            const elapsed = time - 2650;
+            const LERP_DURATION = 800; // Closes from 2650ms to 3450ms
+            if (elapsed < LERP_DURATION) {
+              const progress = elapsed / LERP_DURATION;
+              const easedLid = 1 - Math.pow(1 - progress, 3);
 
               // Lid LERP (Close back)
-              const currentLidAngle = finalLidAngle * (1 - eased);
+              const currentLidAngle = finalLidAngle * (1 - easedLid);
               const lidCenter = lidCenterFromHinge(hinge, lidW, barH, currentLidAngle);
               Body.setPosition(lid, lidCenter);
               Body.setAngle(lid, currentLidAngle);
               Body.setVelocity(lid, { x: 0, y: 0 });
               Body.setAngularVelocity(lid, 0);
             } else {
-              // Ball final lock
-              Body.setPosition(main, { x: targetX, y: targetY });
-              Body.setVelocity(main, { x: 0, y: 0 });
-              Body.setAngularVelocity(main, 0);
-
               // Lid final lock (Fully closed)
               const lidCenter = lidCenterFromHinge(hinge, lidW, barH, 0);
               Body.setPosition(lid, lidCenter);
@@ -298,11 +341,14 @@
               id: body.label || String(index),
               x: body.position.x,
               y: body.position.y,
+              vx: body.velocity.x,
+              vy: body.velocity.y,
               r: radius,
+              time: now - start,
             })),
           });
 
-          if (!finished && now - start > 3400) {
+          if (!finished && now - start > 3650) {
             finished = true;
             onDone();
             return;
@@ -380,6 +426,25 @@
       }
 
       function Ball({ ball }) {
+        const isOuterFinal = ball.id === "outer-final";
+
+        if (isOuterFinal) {
+          return h(motion.span, {
+            className: "ball",
+            style: {
+              width: `${ball.r * 2}px`,
+              height: `${ball.r * 2}px`,
+              left: 0,
+              top: 0,
+              transformOrigin: "center center",
+            },
+            initial: { scale: 0, x: ball.x - ball.r, y: ball.y - ball.r },
+            animate: { scale: 1, x: ball.x - ball.r, y: ball.y - ball.r },
+            transition: { type: "spring", stiffness: 220, damping: 12 },
+            "aria-hidden": true,
+          });
+        }
+
         return h("span", {
           className: "ball",
           style: {
