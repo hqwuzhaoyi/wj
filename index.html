@@ -3,52 +3,377 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>蓝框绘制动效</title>
+    <title>From To 动效</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <main id="root"></main>
     <script type="module">
-      import React from "https://esm.sh/react@18.2.0";
+      import React, { useEffect, useRef, useState } from "https://esm.sh/react@18.2.0";
       import { createRoot } from "https://esm.sh/react-dom@18.2.0/client";
       import { motion } from "https://esm.sh/framer-motion@11.18.2?deps=react@18.2.0";
+      import Matter from "https://esm.sh/matter-js@0.20.0";
 
       const h = React.createElement;
+      const lineEase = [0.16, 1, 0.3, 1];
+      const frame = {
+        outerLeft: 0.1687,
+        outerRight: 0.8353,
+        innerLeft: 0.2365,
+        innerRight: 0.7672,
+        top: 0.1836,
+        topH: 0.0476,
+        bottomTop: 0.7686,
+        bottomH: 0.048,
+        sideW: 0.0678,
+      };
+      const finalLidAngle = 1.06;
 
       function App() {
+        const stageRef = useRef(null);
+        const [phase, setPhase] = useState("drawing");
+        const [bodies, setBodies] = useState(null);
+
+        useEffect(() => {
+          const timer = window.setTimeout(() => setPhase("physics"), 2700);
+          return () => window.clearTimeout(timer);
+        }, []);
+
+        useEffect(() => {
+          if (phase !== "physics" || !stageRef.current) return undefined;
+
+          const rect = stageRef.current.getBoundingClientRect();
+          const teardown = runPhysics(rect, (nextBodies) => setBodies(nextBodies), () => {
+            setPhase("final");
+          });
+
+          return teardown;
+        }, [phase]);
+
+        const showDrawTop = phase === "drawing";
+        const topLid = phase === "final" ? getFinalLid(stageRef.current) : bodies?.lid;
+        const balls = phase === "final" ? getFinalBalls(stageRef.current) : bodies?.balls || [];
+
         return h(
           "section",
-          { className: "scene", "aria-label": "第一帧蓝色盒子边框逐渐绘制" },
+          { className: "scene", "aria-label": "蓝框、落球与展览信息动效" },
           h(
             "div",
-            { className: "stage" },
-            h(
-              "svg",
-              {
-                className: "frame-svg",
-                viewBox: "0 0 3509 4962",
-                role: "img",
-                "aria-label": "黑色背景上逐渐画出的蓝色矩形边框",
-              },
-              h(motion.path, {
-                className: "draw-frame",
-                d: "M 710 1029 H 2812 V 3933 H 710 V 1029",
-                fill: "transparent",
-                stroke: "#98b7ef",
-                strokeWidth: 236,
-                strokeLinejoin: "miter",
-                strokeLinecap: "square",
-                initial: { pathLength: 0, opacity: 1 },
-                animate: { pathLength: 1 },
-                transition: {
-                  duration: 2.4,
-                  ease: [0.16, 1, 0.3, 1],
-                  repeat: Infinity,
-                  repeatDelay: 1.2,
-                  repeatType: "loop",
-                },
-              }),
-            ),
+            { className: "stage", ref: stageRef },
+            h(FrameBar, {
+              className: `top ${showDrawTop ? "" : "is-hidden"}`,
+              initial: { scaleX: 0 },
+              animate: { scaleX: 1 },
+              transition: { duration: 0.7, ease: lineEase },
+            }),
+            h(FrameBar, {
+              className: "right",
+              initial: { scaleY: 0 },
+              animate: { scaleY: 1 },
+              transition: { duration: 0.75, delay: 0.45, ease: lineEase },
+            }),
+            h(FrameBar, {
+              className: "bottom",
+              initial: { scaleX: 0 },
+              animate: { scaleX: 1 },
+              transition: { duration: 0.75, delay: 0.95, ease: lineEase },
+            }),
+            h(FrameBar, {
+              className: "left",
+              initial: { scaleY: 0 },
+              animate: { scaleY: 1 },
+              transition: { duration: 0.75, delay: 1.45, ease: lineEase },
+            }),
+            topLid && h(Lid, { lid: topLid }),
+            balls.map((ball) => h(Ball, { key: ball.id, ball })),
+            phase === "final" && h(FinalCopy, null),
+          ),
+        );
+      }
+
+      function runPhysics(rect, onFrame, onDone) {
+        const { Engine, Bodies, Body, Composite, Constraint, Events, Sleeping } = Matter;
+        const W = rect.width;
+        const H = rect.height;
+        const barH = frame.topH * H;
+        const sideW = frame.sideW * W;
+        const lidW = 0.36 * W;
+        const radius = 0.043 * H;
+        const hinge = {
+          x: frame.innerLeft * W,
+          y: frame.top * H + barH * 0.52,
+        };
+
+        const engine = Engine.create();
+        engine.gravity.y = 1.05;
+        engine.timing.timeScale = 1;
+
+        const lid = Bodies.rectangle(hinge.x + lidW / 2, hinge.y, lidW, barH, {
+          label: "lid",
+          isStatic: true,
+          chamfer: { radius: 1 },
+          friction: 0.25,
+          frictionAir: 0.035,
+          restitution: 0.05,
+          density: 0.008,
+        });
+
+        const hingeJoint = Constraint.create({
+          bodyB: lid,
+          pointA: hinge,
+          pointB: { x: -lidW / 2, y: 0 },
+          stiffness: 0.98,
+          damping: 0.22,
+          length: 0,
+        });
+
+        const main = Bodies.circle(0.38 * W, -radius * 1.5, radius, {
+          label: "main",
+          restitution: 0.08,
+          friction: 0.22,
+          frictionAir: 0.008,
+          density: 0.002,
+        });
+        Body.setVelocity(main, { x: 0.7, y: 2.5 });
+
+        const outerBalls = [
+          Bodies.circle(0.13 * W, -radius * 1.2, radius, {
+            label: "outer-1",
+            restitution: 0.2,
+            frictionAir: 0.01,
+          }),
+          Bodies.circle(0.70 * W, -radius * 2.7, radius, {
+            label: "outer-2",
+            restitution: 0.16,
+            frictionAir: 0.008,
+          }),
+          Bodies.circle(0.91 * W, -radius * 1.8, radius, {
+            label: "outer-3",
+            restitution: 0.16,
+            frictionAir: 0.008,
+          }),
+        ];
+        Body.setVelocity(outerBalls[0], { x: -1.2, y: 2.4 });
+        Body.setVelocity(outerBalls[1], { x: 1.4, y: 1.8 });
+        Body.setVelocity(outerBalls[2], { x: 1.1, y: 2.0 });
+
+        const innerLeftWall = Bodies.rectangle(
+          frame.innerLeft * W - sideW / 2,
+          (frame.top * H + frame.bottomTop * H + frame.bottomH * H) / 2,
+          sideW,
+          (frame.bottomTop + frame.bottomH - frame.top) * H,
+          { isStatic: true, label: "left-wall" },
+        );
+        const innerRightWall = Bodies.rectangle(
+          frame.innerRight * W + sideW / 2,
+          (frame.top * H + frame.bottomTop * H + frame.bottomH * H) / 2,
+          sideW,
+          (frame.bottomTop + frame.bottomH - frame.top) * H,
+          { isStatic: true, label: "right-wall" },
+        );
+        const bottomWall = Bodies.rectangle(
+          (frame.outerLeft + (frame.outerRight - frame.outerLeft) / 2) * W,
+          (frame.bottomTop + frame.bottomH / 2) * H,
+          (frame.outerRight - frame.outerLeft) * W,
+          frame.bottomH * H,
+          { isStatic: true, label: "bottom-wall" },
+        );
+
+        Composite.add(engine.world, [
+          lid,
+          hingeJoint,
+          main,
+          ...outerBalls,
+          innerLeftWall,
+          innerRightWall,
+          bottomWall,
+        ]);
+
+        let raf = 0;
+        let openTimer = 0;
+        let opened = false;
+        let openedAt = 0;
+        let locked = false;
+        let finished = false;
+        const start = performance.now();
+
+        function openLid() {
+          if (opened) return;
+          opened = true;
+          openedAt = performance.now();
+          Body.setVelocity(main, { x: 1.2, y: 5.0 });
+        }
+
+        Events.on(engine, "collisionStart", (event) => {
+          const hit = event.pairs.some((pair) => {
+            const labels = [pair.bodyA.label, pair.bodyB.label];
+            return labels.includes("main") && labels.includes("lid");
+          });
+          if (hit) openLid();
+        });
+
+        openTimer = window.setTimeout(openLid, 650);
+
+        function tick(now) {
+          Engine.update(engine, 1000 / 60);
+
+          const touchesLid =
+            !opened &&
+            main.position.x > hinge.x - radius * 0.3 &&
+            main.position.x < hinge.x + lidW + radius * 0.3 &&
+            main.position.y + radius > hinge.y - barH * 0.54;
+          if (touchesLid || (!opened && now - start > 550)) openLid();
+
+          if (opened && !locked) {
+            const progress = Math.min(1, (performance.now() - openedAt) / 950);
+            const eased = 1 - Math.pow(1 - progress, 3);
+            const angle = finalLidAngle * eased;
+            const center = lidCenterFromHinge(hinge, lidW, angle);
+            Body.setPosition(lid, center);
+            Body.setAngle(lid, angle);
+            Body.setVelocity(lid, { x: 0, y: 0 });
+            Body.setAngularVelocity(lid, 0);
+            if (progress >= 1) {
+              Sleeping.set(lid, true);
+              locked = true;
+            }
+          }
+
+          if (opened && now - start > 2400) {
+            Body.setPosition(main, { x: 0.58 * W, y: 0.70 * H });
+            Body.setVelocity(main, { x: 0, y: 0 });
+            Body.setAngularVelocity(main, 0);
+          }
+
+          onFrame({
+            lid: {
+              x: lid.position.x,
+              y: lid.position.y,
+              width: lidW,
+              height: barH,
+              angle: lid.angle,
+            },
+            balls: [main, ...outerBalls].map((body, index) => ({
+              id: body.label || String(index),
+              x: body.position.x,
+              y: body.position.y,
+              r: radius,
+            })),
+          });
+
+          if (!finished && now - start > 3400) {
+            finished = true;
+            onDone();
+            return;
+          }
+
+          raf = window.requestAnimationFrame(tick);
+        }
+
+        raf = window.requestAnimationFrame(tick);
+
+        return () => {
+          window.cancelAnimationFrame(raf);
+          window.clearTimeout(openTimer);
+          Matter.World.clear(engine.world, false);
+          Matter.Engine.clear(engine);
+        };
+      }
+
+      function lidCenterFromHinge(hinge, width, angle) {
+        return {
+          x: hinge.x + Math.cos(angle) * width / 2,
+          y: hinge.y + Math.sin(angle) * width / 2,
+        };
+      }
+
+      function getFinalLid(stage) {
+        if (!stage) return null;
+        const rect = stage.getBoundingClientRect();
+        const W = rect.width;
+        const H = rect.height;
+        const barH = frame.topH * H;
+        const lidW = 0.36 * W;
+        const hinge = {
+          x: frame.innerLeft * W,
+          y: frame.top * H + barH * 0.52,
+        };
+        return {
+          ...lidCenterFromHinge(hinge, lidW, finalLidAngle),
+          width: lidW,
+          height: barH,
+          angle: finalLidAngle,
+        };
+      }
+
+      function getFinalBalls(stage) {
+        if (!stage) return [];
+        const rect = stage.getBoundingClientRect();
+        const W = rect.width;
+        const H = rect.height;
+        const r = 0.043 * H;
+        return [
+          { id: "main-final", x: 0.58 * W, y: 0.70 * H, r },
+          { id: "outer-final", x: 0.265 * W, y: 0.102 * H, r },
+        ];
+      }
+
+      function FrameBar(props) {
+        return h(motion.span, {
+          className: `frame-bar ${props.className}`,
+          initial: props.initial,
+          animate: props.animate,
+          transition: props.transition,
+          "aria-hidden": true,
+        });
+      }
+
+      function Lid({ lid }) {
+        return h("span", {
+          className: "moving-lid",
+          style: {
+            width: `${lid.width}px`,
+            height: `${lid.height}px`,
+            transform: `translate(${lid.x - lid.width / 2}px, ${lid.y - lid.height / 2}px) rotate(${lid.angle}rad)`,
+          },
+          "aria-hidden": true,
+        });
+      }
+
+      function Ball({ ball }) {
+        return h("span", {
+          className: "ball",
+          style: {
+            width: `${ball.r * 2}px`,
+            height: `${ball.r * 2}px`,
+            transform: `translate(${ball.x - ball.r}px, ${ball.y - ball.r}px)`,
+          },
+          "aria-hidden": true,
+        });
+      }
+
+      function FinalCopy() {
+        return h(
+          motion.div,
+          {
+            className: "copy-layer",
+            initial: { opacity: 0 },
+            animate: { opacity: 1 },
+            transition: { duration: 0.75, ease: "easeOut" },
+          },
+          h(
+            "div",
+            { className: "headline", "aria-label": "From To" },
+            h("span", null, "From"),
+            h("span", null, "To"),
+          ),
+          h(
+            "footer",
+            { className: "poster-info" },
+            h("div", { className: "place" }, h("strong", null, "何地"), h("span", null, "Herland")),
+            h("div", { className: "mark" }, "BANANAFIJH"),
+            h("div", { className: "names" }, "○ 王继瑾　○ 潘慧钧　○ 慕　蓝", h("br"), "○ 朱钧仪　○ 陈　洋　○ anonymou3"),
+            h("div", { className: "address" }, h("strong", null, "此间之外·设计师分享论坛"), h("span", null, "6月13号·上海长宁区红宝石路7号")),
           ),
         );
       }
