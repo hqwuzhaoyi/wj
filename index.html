@@ -110,6 +110,12 @@
         engine.gravity.y = 1.05;
         engine.timing.timeScale = 1;
 
+        const CAT_DEFAULT = 0x0001;
+        const CAT_MAIN = 0x0002;
+        const CAT_LID_A = 0x0004;
+        const CAT_TOP = 0x0008;
+        const CAT_LID_B = 0x0010;
+
         const lid = Bodies.rectangle(hinge.x + lidW / 2, hinge.y + barH / 2, lidW, barH, {
           label: "lid",
           isStatic: true,
@@ -118,10 +124,37 @@
           frictionAir: 0.035,
           restitution: 0.05,
           density: 0.008,
+          collisionFilter: {
+            category: CAT_LID_A,
+            mask: CAT_MAIN
+          }
         });
 
         const hingeJoint = Constraint.create({
           bodyB: lid,
+          pointA: hinge,
+          pointB: { x: -lidW / 2, y: -barH / 2 },
+          stiffness: 0.98,
+          damping: 0.22,
+          length: 0,
+        });
+
+        const topLid = Bodies.rectangle(hinge.x + lidW / 2, hinge.y + barH / 2, lidW, barH, {
+          label: "topLid",
+          isStatic: true,
+          chamfer: { radius: 1 },
+          friction: 0.25,
+          frictionAir: 0.035,
+          restitution: 0.05,
+          density: 0.008,
+          collisionFilter: {
+            category: CAT_LID_B,
+            mask: CAT_TOP
+          }
+        });
+
+        const topHingeJoint = Constraint.create({
+          bodyB: topLid,
           pointA: hinge,
           pointB: { x: -lidW / 2, y: -barH / 2 },
           stiffness: 0.98,
@@ -135,8 +168,39 @@
           friction: 0.22,
           frictionAir: 0.008,
           density: 0.002,
+          collisionFilter: {
+            category: CAT_MAIN,
+            mask: CAT_LID_A | CAT_DEFAULT
+          }
         });
         Body.setVelocity(main, { x: 0.7, y: 2.5 });
+
+        const topBall = Bodies.circle(0.265 * W, 0, radius, {
+          label: "outer-final",
+          restitution: 0.55,
+          frictionAir: 0.012,
+          density: 0.002,
+          collisionFilter: {
+            category: CAT_TOP,
+            mask: CAT_LID_B | CAT_DEFAULT
+          }
+        });
+        Body.setStatic(topBall, true);
+
+        const leftBarrier = Bodies.rectangle(
+          0.16 * W,
+          0.10 * H,
+          0.10 * W,
+          0.20 * H,
+          {
+            isStatic: true,
+            label: "left-barrier",
+            collisionFilter: {
+              category: CAT_LID_B,
+              mask: CAT_TOP
+            }
+          }
+        );
 
         const outerBalls = [
           Bodies.circle(0.13 * W, -radius * 1.2, radius, {
@@ -184,7 +248,11 @@
         Composite.add(engine.world, [
           lid,
           hingeJoint,
+          topLid,
+          topHingeJoint,
           main,
+          topBall,
+          leftBarrier,
           ...outerBalls,
           innerLeftWall,
           innerRightWall,
@@ -198,7 +266,11 @@
         let locked = false;
         let finished = false;
         let targetSpring = null;
+        let topBallStartPos = null;
+        let topBallReleased = false;
+        let topHopCount = 0;
         let lidWoken = false;
+        let topLidWoken = false;
         let jumped1 = false;
         let jumped2 = false;
         let jumped3 = false;
@@ -212,11 +284,21 @@
         }
 
         Events.on(engine, "collisionStart", (event) => {
-          const hit = event.pairs.some((pair) => {
+          event.pairs.forEach((pair) => {
             const labels = [pair.bodyA.label, pair.bodyB.label];
-            return labels.includes("main") && labels.includes("lid");
+            if (labels.includes("main") && labels.includes("lid")) {
+              openLid();
+            }
+            if (labels.includes("outer-final") && labels.includes("topLid")) {
+              if (topHopCount === 0) {
+                topHopCount++;
+                Body.setVelocity(topBall, { x: 0, y: -4.0 * (H / 1130) });
+              } else if (topHopCount === 1) {
+                topHopCount++;
+                Body.setVelocity(topBall, { x: 0, y: -2.5 * (H / 1130) });
+              }
+            }
           });
-          if (hit) openLid();
         });
 
         openTimer = window.setTimeout(openLid, 650);
@@ -235,13 +317,24 @@
             const progress = Math.min(1, (performance.now() - openedAt) / 950);
             const eased = 1 - Math.pow(1 - progress, 3);
             const angle = finalLidAngle * eased;
-            const center = lidCenterFromHinge(hinge, lidW, barH, angle);
-            Body.setPosition(lid, center);
+            
+            // Move Lid A (lid)
+            const centerA = lidCenterFromHinge(hinge, lidW, barH, angle);
+            Body.setPosition(lid, centerA);
             Body.setAngle(lid, angle);
             Body.setVelocity(lid, { x: 0, y: 0 });
             Body.setAngularVelocity(lid, 0);
+            
+            // Move Lid B (topLid)
+            const centerB = lidCenterFromHinge(hinge, lidW, barH, angle);
+            Body.setPosition(topLid, centerB);
+            Body.setAngle(topLid, angle);
+            Body.setVelocity(topLid, { x: 0, y: 0 });
+            Body.setAngularVelocity(topLid, 0);
+
             if (progress >= 1) {
               Sleeping.set(lid, true);
+              Sleeping.set(topLid, true);
               locked = true;
             }
           }
@@ -264,6 +357,14 @@
           if (opened && time >= 2650 && !jumped3) {
             jumped3 = true;
             Body.setVelocity(main, { x: -0.9 * (W / 800), y: -3.8 * (H / 1130) });
+          }
+
+          // Release top ball at 2200ms
+          if (opened && time >= 2200 && !topBallReleased) {
+            topBallReleased = true;
+            Sleeping.set(topBall, false);
+            Body.setStatic(topBall, false);
+            Body.setVelocity(topBall, { x: 0, y: 3.5 * (H / 1130) });
           }
 
           // Start pulling the ball to the target via physics spring after Hop 3 (2950ms)
@@ -298,7 +399,59 @@
             }
           }
 
-          // Start closing the lid at 2650ms
+          // Direct LERP transition to final position from 3100ms to 3450ms
+          if (opened && time > 3100) {
+            const targetX = 0.265 * W;
+            const targetY = 0.102 * H;
+            if (!topBallStartPos) {
+              topBallStartPos = { x: topBall.position.x, y: topBall.position.y };
+              Body.setStatic(topBall, true);
+            }
+
+            const elapsed = time - 3100;
+            const LERP_DURATION = 350; // 3100ms to 3450ms
+            if (elapsed < LERP_DURATION) {
+              const progress = elapsed / LERP_DURATION;
+              const eased = 1 - Math.pow(1 - progress, 3);
+              const x = topBallStartPos.x + (targetX - topBallStartPos.x) * eased;
+              const y = topBallStartPos.y + (targetY - topBallStartPos.y) * eased;
+              Body.setPosition(topBall, { x, y });
+            } else {
+              Body.setPosition(topBall, { x: targetX, y: targetY });
+            }
+          }
+
+          // Start closing Lid B (topLid) at 1600ms (when main ball starts hopping)
+          if (opened && time > 1600) {
+            if (!topLidWoken) {
+              Sleeping.set(topLid, false);
+              topLidWoken = true;
+            }
+            const elapsed = time - 1600;
+            const LERP_DURATION = 800; // Closes from 1600ms to 2400ms
+            if (elapsed < LERP_DURATION) {
+              const progress = elapsed / LERP_DURATION;
+              const easedLid = 1 - Math.pow(1 - progress, 3);
+
+              // Lid B LERP (Close back)
+              const currentLidAngle = finalLidAngle * (1 - easedLid);
+              const lidCenter = lidCenterFromHinge(hinge, lidW, barH, currentLidAngle);
+              Body.setPosition(topLid, lidCenter);
+              Body.setAngle(topLid, currentLidAngle);
+              Body.setVelocity(topLid, { x: 0, y: 0 });
+              Body.setAngularVelocity(topLid, 0);
+            } else {
+              // Lid B final lock (Fully closed)
+              const lidCenter = lidCenterFromHinge(hinge, lidW, barH, 0);
+              Body.setPosition(topLid, lidCenter);
+              Body.setAngle(topLid, 0);
+              Body.setVelocity(topLid, { x: 0, y: 0 });
+              Body.setAngularVelocity(topLid, 0);
+              Sleeping.set(topLid, true);
+            }
+          }
+
+          // Start closing Lid A (lid) at 2650ms (exactly like original)
           if (opened && time > 2650) {
             if (!lidWoken) {
               Sleeping.set(lid, false);
@@ -310,7 +463,7 @@
               const progress = elapsed / LERP_DURATION;
               const easedLid = 1 - Math.pow(1 - progress, 3);
 
-              // Lid LERP (Close back)
+              // Lid A LERP (Close back)
               const currentLidAngle = finalLidAngle * (1 - easedLid);
               const lidCenter = lidCenterFromHinge(hinge, lidW, barH, currentLidAngle);
               Body.setPosition(lid, lidCenter);
@@ -318,7 +471,7 @@
               Body.setVelocity(lid, { x: 0, y: 0 });
               Body.setAngularVelocity(lid, 0);
             } else {
-              // Lid final lock (Fully closed)
+              // Lid A final lock (Fully closed)
               const lidCenter = lidCenterFromHinge(hinge, lidW, barH, 0);
               Body.setPosition(lid, lidCenter);
               Body.setAngle(lid, 0);
@@ -330,14 +483,14 @@
 
           onFrame({
             lid: {
-              x: lid.position.x,
-              y: lid.position.y,
+              x: topLid.position.x,
+              y: topLid.position.y,
               width: lidW,
               height: barH,
-              angle: lid.angle,
+              angle: topLid.angle,
             },
             opened,
-            balls: [main, ...outerBalls].map((body, index) => ({
+            balls: [main, topBallReleased && topBall, ...outerBalls].filter(Boolean).map((body, index) => ({
               id: body.label || String(index),
               x: body.position.x,
               y: body.position.y,
@@ -426,25 +579,6 @@
       }
 
       function Ball({ ball }) {
-        const isOuterFinal = ball.id === "outer-final";
-
-        if (isOuterFinal) {
-          return h(motion.span, {
-            className: "ball",
-            style: {
-              width: `${ball.r * 2}px`,
-              height: `${ball.r * 2}px`,
-              left: 0,
-              top: 0,
-              transformOrigin: "center center",
-            },
-            initial: { scale: 0, x: ball.x - ball.r, y: ball.y - ball.r },
-            animate: { scale: 1, x: ball.x - ball.r, y: ball.y - ball.r },
-            transition: { type: "spring", stiffness: 220, damping: 12 },
-            "aria-hidden": true,
-          });
-        }
-
         return h("span", {
           className: "ball",
           style: {
