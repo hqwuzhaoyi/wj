@@ -45,6 +45,10 @@ body {
   will-change: transform;
 }
 
+.frame-bar {
+  z-index: 4;
+}
+
 .frame-bar.top {
   left: 16.87%;
   top: 18.36%;

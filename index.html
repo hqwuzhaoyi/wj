@@ -50,7 +50,7 @@
           return teardown;
         }, [phase]);
 
-        const showDrawTop = phase === "drawing";
+        const showDrawTop = phase === "drawing" || (phase === "physics" && !bodies?.opened);
         const topLid = phase === "final" ? getFinalLid(stageRef.current) : bodies?.lid;
         const balls = phase === "final" ? getFinalBalls(stageRef.current) : bodies?.balls || [];
 
@@ -97,18 +97,18 @@
         const H = rect.height;
         const barH = frame.topH * H;
         const sideW = frame.sideW * W;
-        const lidW = 0.36 * W;
+        const lidW = (frame.outerRight - frame.innerLeft) * W;
         const radius = 0.043 * H;
         const hinge = {
           x: frame.innerLeft * W,
-          y: frame.top * H + barH * 0.52,
+          y: frame.top * H,
         };
 
         const engine = Engine.create();
         engine.gravity.y = 1.05;
         engine.timing.timeScale = 1;
 
-        const lid = Bodies.rectangle(hinge.x + lidW / 2, hinge.y, lidW, barH, {
+        const lid = Bodies.rectangle(hinge.x + lidW / 2, hinge.y + barH / 2, lidW, barH, {
           label: "lid",
           isStatic: true,
           chamfer: { radius: 1 },
@@ -121,7 +121,7 @@
         const hingeJoint = Constraint.create({
           bodyB: lid,
           pointA: hinge,
-          pointB: { x: -lidW / 2, y: 0 },
+          pointB: { x: -lidW / 2, y: -barH / 2 },
           stiffness: 0.98,
           damping: 0.22,
           length: 0,
@@ -221,14 +221,14 @@
             !opened &&
             main.position.x > hinge.x - radius * 0.3 &&
             main.position.x < hinge.x + lidW + radius * 0.3 &&
-            main.position.y + radius > hinge.y - barH * 0.54;
+            main.position.y + radius > hinge.y - barH * 0.08;
           if (touchesLid || (!opened && now - start > 550)) openLid();
 
           if (opened && !locked) {
             const progress = Math.min(1, (performance.now() - openedAt) / 950);
             const eased = 1 - Math.pow(1 - progress, 3);
             const angle = finalLidAngle * eased;
-            const center = lidCenterFromHinge(hinge, lidW, angle);
+            const center = lidCenterFromHinge(hinge, lidW, barH, angle);
             Body.setPosition(lid, center);
             Body.setAngle(lid, angle);
             Body.setVelocity(lid, { x: 0, y: 0 });
@@ -253,6 +253,7 @@
               height: barH,
               angle: lid.angle,
             },
+            opened,
             balls: [main, ...outerBalls].map((body, index) => ({
               id: body.label || String(index),
               x: body.position.x,
@@ -280,10 +281,10 @@
         };
       }
 
-      function lidCenterFromHinge(hinge, width, angle) {
+      function lidCenterFromHinge(hinge, width, height, angle) {
         return {
-          x: hinge.x + Math.cos(angle) * width / 2,
-          y: hinge.y + Math.sin(angle) * width / 2,
+          x: hinge.x + (Math.cos(angle) * width / 2) - (Math.sin(angle) * height / 2),
+          y: hinge.y + (Math.sin(angle) * width / 2) + (Math.cos(angle) * height / 2),
         };
       }
 
@@ -293,13 +294,13 @@
         const W = rect.width;
         const H = rect.height;
         const barH = frame.topH * H;
-        const lidW = 0.36 * W;
+        const lidW = (frame.outerRight - frame.innerLeft) * W;
         const hinge = {
           x: frame.innerLeft * W,
-          y: frame.top * H + barH * 0.52,
+          y: frame.top * H,
         };
         return {
-          ...lidCenterFromHinge(hinge, lidW, finalLidAngle),
+          ...lidCenterFromHinge(hinge, lidW, barH, finalLidAngle),
           width: lidW,
           height: barH,
           angle: finalLidAngle,
