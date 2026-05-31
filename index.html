@@ -382,17 +382,14 @@
           },
           h(
             "div",
-            { className: "headline", "aria-label": "From To" },
-            h("span", null, "From"),
-            h("span", null, "To"),
+            { "aria-label": "From To" },
+            h("span", { className: "headline-from" }, "From"),
+            h("span", { className: "headline-to" }, "To"),
           ),
           h(
             "footer",
             { className: "poster-info" },
-            h("div", { className: "place" }, h("strong", null, "何地"), h("span", null, "Herland")),
-            h("div", { className: "mark" }, "BANANAFIJH"),
-            h("div", { className: "names" }, "○ 王继瑾　○ 潘慧钧　○ 慕　蓝", h("br"), "○ 朱钧仪　○ 陈　洋　○ anonymou3"),
-            h("div", { className: "address" }, h("strong", null, "此间之外·设计师分享论坛"), h("span", null, "6月13号·上海长宁区红宝石路7号")),
+            h("img", { className: "bottom-text-img", src: "./new/07.png", alt: "王继瑾 潘慧钧 慕蓝 此间之外 设计师" }),
           ),
         );
       }
