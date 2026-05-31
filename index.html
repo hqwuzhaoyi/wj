@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>蓝框绘制动效</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module">
+      import React from "https://esm.sh/react@18.2.0";
+      import { createRoot } from "https://esm.sh/react-dom@18.2.0/client";
+      import { motion } from "https://esm.sh/framer-motion@11.18.2?deps=react@18.2.0";
+
+      const h = React.createElement;
+
+      function App() {
+        return h(
+          "section",
+          { className: "scene", "aria-label": "第一帧蓝色盒子边框逐渐绘制" },
+          h(
+            "div",
+            { className: "stage" },
+            h(
+              "svg",
+              {
+                className: "frame-svg",
+                viewBox: "0 0 3509 4962",
+                role: "img",
+                "aria-label": "黑色背景上逐渐画出的蓝色矩形边框",
+              },
+              h(motion.path, {
+                className: "draw-frame",
+                d: "M 710 1029 H 2812 V 3933 H 710 V 1029",
+                fill: "transparent",
+                stroke: "#98b7ef",
+                strokeWidth: 236,
+                strokeLinejoin: "miter",
+                strokeLinecap: "square",
+                initial: { pathLength: 0, opacity: 1 },
+                animate: { pathLength: 1 },
+                transition: {
+                  duration: 2.4,
+                  ease: [0.16, 1, 0.3, 1],
+                  repeat: Infinity,
+                  repeatDelay: 1.2,
+                  repeatType: "loop",
+                },
+              }),
+            ),
+          ),
+        );
+      }
+
+      createRoot(document.querySelector("#root")).render(h(App));
+    </script>
+  </body>
+</html>
