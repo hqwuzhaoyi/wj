@@ -502,6 +502,7 @@
           });
 
           if (!finished && now - start > 3650) {
+            console.log(`[DEBUG-final] outer-final physics end position: (${topBall.position.x.toFixed(4)}, ${topBall.position.y.toFixed(4)})`);
             finished = true;
             onDone();
             return;
