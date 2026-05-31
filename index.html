@@ -142,7 +142,7 @@
             restitution: 0.2,
             frictionAir: 0.01,
           }),
-          Bodies.circle(0.70 * W, -radius * 2.7, radius, {
+          Bodies.circle(0.72 * W, -radius * 2.7, radius, {
             label: "outer-2",
             restitution: 0.16,
             frictionAir: 0.008,
@@ -154,7 +154,7 @@
           }),
         ];
         Body.setVelocity(outerBalls[0], { x: -1.2, y: 2.4 });
-        Body.setVelocity(outerBalls[1], { x: 1.4, y: 1.8 });
+        Body.setVelocity(outerBalls[1], { x: 2.2, y: 1.5 });
         Body.setVelocity(outerBalls[2], { x: 1.1, y: 2.0 });
 
         const innerLeftWall = Bodies.rectangle(
