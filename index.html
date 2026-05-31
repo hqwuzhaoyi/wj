@@ -33,6 +33,7 @@
         const stageRef = useRef(null);
         const [phase, setPhase] = useState("drawing");
         const [bodies, setBodies] = useState(null);
+        const [dimensions, setDimensions] = useState(null);
 
         useEffect(() => {
           const timer = window.setTimeout(() => setPhase("physics"), 2700);
@@ -43,6 +44,7 @@
           if (phase !== "physics" || !stageRef.current) return undefined;
 
           const rect = stageRef.current.getBoundingClientRect();
+          setDimensions({ width: rect.width, height: rect.height });
           const teardown = runPhysics(rect, (nextBodies) => setBodies(nextBodies), () => {
             setPhase("final");
           });
@@ -51,8 +53,8 @@
         }, [phase]);
 
         const showDrawTop = phase === "drawing" || (phase === "physics" && !bodies?.opened);
-        const topLid = phase === "final" ? getFinalLid(stageRef.current) : bodies?.lid;
-        const balls = phase === "final" ? getFinalBalls(stageRef.current) : bodies?.balls || [];
+        const topLid = phase === "final" ? getFinalLid(dimensions) : bodies?.lid;
+        const balls = phase === "final" ? getFinalBalls(dimensions) : bodies?.balls || [];
 
         return h(
           "section",
@@ -195,6 +197,7 @@
         let openedAt = 0;
         let locked = false;
         let finished = false;
+        let mainStartPos = null;
         const start = performance.now();
 
         function openLid() {
@@ -240,9 +243,26 @@
           }
 
           if (opened && now - start > 2400) {
-            Body.setPosition(main, { x: 0.58 * W, y: 0.70 * H });
-            Body.setVelocity(main, { x: 0, y: 0 });
-            Body.setAngularVelocity(main, 0);
+            const targetX = 0.58 * W;
+            const targetY = 0.70 * H;
+            if (!mainStartPos) {
+              mainStartPos = { x: main.position.x, y: main.position.y };
+            }
+            const elapsed = now - start - 2400;
+            const LERP_DURATION = 800;
+            if (elapsed < LERP_DURATION) {
+              const progress = elapsed / LERP_DURATION;
+              const eased = 1 - Math.pow(1 - progress, 3);
+              const curX = mainStartPos.x + (targetX - mainStartPos.x) * eased;
+              const curY = mainStartPos.y + (targetY - mainStartPos.y) * eased;
+              Body.setPosition(main, { x: curX, y: curY });
+              Body.setVelocity(main, { x: 0, y: 0 });
+              Body.setAngularVelocity(main, 0);
+            } else {
+              Body.setPosition(main, { x: targetX, y: targetY });
+              Body.setVelocity(main, { x: 0, y: 0 });
+              Body.setAngularVelocity(main, 0);
+            }
           }
 
           onFrame({
@@ -288,11 +308,10 @@
         };
       }
 
-      function getFinalLid(stage) {
-        if (!stage) return null;
-        const rect = stage.getBoundingClientRect();
-        const W = rect.width;
-        const H = rect.height;
+      function getFinalLid(dimensions) {
+        if (!dimensions) return null;
+        const W = dimensions.width;
+        const H = dimensions.height;
         const barH = frame.topH * H;
         const lidW = (frame.outerRight - frame.innerLeft) * W;
         const hinge = {
@@ -307,11 +326,10 @@
         };
       }
 
-      function getFinalBalls(stage) {
-        if (!stage) return [];
-        const rect = stage.getBoundingClientRect();
-        const W = rect.width;
-        const H = rect.height;
+      function getFinalBalls(dimensions) {
+        if (!dimensions) return [];
+        const W = dimensions.width;
+        const H = dimensions.height;
         const r = 0.043 * H;
         return [
           { id: "main-final", x: 0.58 * W, y: 0.70 * H, r },
