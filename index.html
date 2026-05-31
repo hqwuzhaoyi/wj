@@ -99,10 +99,10 @@
         const H = rect.height;
         const barH = frame.topH * H;
         const sideW = frame.sideW * W;
-        const lidW = (frame.outerRight - frame.innerLeft) * W;
+        const lidW = (frame.outerRight - frame.innerLeft) * W + 1;
         const radius = 0.043 * H;
         const hinge = {
-          x: frame.innerLeft * W,
+          x: frame.innerLeft * W - 1,
           y: frame.top * H,
         };
 
@@ -247,21 +247,41 @@
             const targetY = 0.70 * H;
             if (!mainStartPos) {
               mainStartPos = { x: main.position.x, y: main.position.y };
+              Sleeping.set(lid, false);
             }
             const elapsed = now - start - 2400;
             const LERP_DURATION = 800;
             if (elapsed < LERP_DURATION) {
               const progress = elapsed / LERP_DURATION;
               const eased = 1 - Math.pow(1 - progress, 3);
+
+              // Ball LERP
               const curX = mainStartPos.x + (targetX - mainStartPos.x) * eased;
               const curY = mainStartPos.y + (targetY - mainStartPos.y) * eased;
               Body.setPosition(main, { x: curX, y: curY });
               Body.setVelocity(main, { x: 0, y: 0 });
               Body.setAngularVelocity(main, 0);
+
+              // Lid LERP (Close back)
+              const currentLidAngle = finalLidAngle * (1 - eased);
+              const lidCenter = lidCenterFromHinge(hinge, lidW, barH, currentLidAngle);
+              Body.setPosition(lid, lidCenter);
+              Body.setAngle(lid, currentLidAngle);
+              Body.setVelocity(lid, { x: 0, y: 0 });
+              Body.setAngularVelocity(lid, 0);
             } else {
+              // Ball final lock
               Body.setPosition(main, { x: targetX, y: targetY });
               Body.setVelocity(main, { x: 0, y: 0 });
               Body.setAngularVelocity(main, 0);
+
+              // Lid final lock (Fully closed)
+              const lidCenter = lidCenterFromHinge(hinge, lidW, barH, 0);
+              Body.setPosition(lid, lidCenter);
+              Body.setAngle(lid, 0);
+              Body.setVelocity(lid, { x: 0, y: 0 });
+              Body.setAngularVelocity(lid, 0);
+              Sleeping.set(lid, true);
             }
           }
 
@@ -315,14 +335,14 @@
         const barH = frame.topH * H;
         const lidW = (frame.outerRight - frame.innerLeft) * W;
         const hinge = {
-          x: frame.innerLeft * W,
+          x: frame.innerLeft * W - 1,
           y: frame.top * H,
         };
         return {
-          ...lidCenterFromHinge(hinge, lidW, barH, finalLidAngle),
+          ...lidCenterFromHinge(hinge, lidW, barH, 0),
           width: lidW,
           height: barH,
-          angle: finalLidAngle,
+          angle: 0,
         };
       }
 
